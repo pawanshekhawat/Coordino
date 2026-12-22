@@ -1,0 +1,156 @@
+# ============================================================
+# Microsoft Office Complete Remnant Cleanup (All Common Paths)
+# Run in PowerShell as Administrator, then RESTART the PC.
+# ============================================================
+$ErrorActionPreference = 'Continue'
+
+# --- 1. Stop Office processes ---
+Write-Host "[1/8] Stopping Office processes..." -ForegroundColor Cyan
+$procs = @(
+    'OfficeClickToRun','IntegratedOffice','OfficeC2RClient','OfficeSvc','AppVShNotify',
+    'WINWORD','EXCEL','POWERPNT','OUTLOOK','ONENOTE','ONENOTEM','MSACCESS','MSPUB',
+    'LYNC','VISIO','WINPROJ','SDXHelper','SDXHelperBgt','MsoSync','setup','ODT'
+)
+Get-Process -Name $procs -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+
+# --- 2. Stop & delete Office services ---
+Write-Host "[2/8] Stopping & deleting Office services..." -ForegroundColor Cyan
+@('ClickToRunSvc','ose','ose64','osppsvc') | ForEach-Object {
+    if (Get-Service -Name $_ -ErrorAction SilentlyContinue) {
+        Stop-Service -Name $_ -Force -ErrorAction SilentlyContinue
+        sc.exe delete $_ | Out-Host
+    }
+}
+
+# --- 3. Remove Office scheduled tasks ---
+Write-Host "[3/8] Removing Office scheduled tasks..." -ForegroundColor Cyan
+Get-ScheduledTask -TaskPath '\Microsoft\Office\*' -ErrorAction SilentlyContinue |
+    Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
+
+# --- 4. Remove Program Files, ProgramData & installer caches ---
+Write-Host "[4/8] Removing Office folders & caches..." -ForegroundColor Cyan
+$folders = @(
+    # 64-bit & 32-bit Program Files
+    "$env:ProgramFiles\Microsoft Office",
+    "$env:ProgramFiles\Microsoft Office 15",
+    "$env:ProgramFiles\Microsoft Office 14",
+    "$env:ProgramFiles\Common Files\Microsoft Shared\ClickToRun",
+    "$env:ProgramFiles\Common Files\Microsoft Shared\OFFICE16",
+    "$env:ProgramFiles\Common Files\Microsoft Shared\OFFICE15",
+    "$env:ProgramFiles\Common Files\Microsoft Shared\OFFICE14",
+    "$env:ProgramFiles\Common Files\Microsoft Shared\Source Engine",
+    "${env:ProgramFiles(x86)}\Microsoft Office",
+    "${env:ProgramFiles(x86)}\Microsoft Office 15",
+    "${env:ProgramFiles(x86)}\Microsoft Office 14",
+    "${env:ProgramFiles(x86)}\Common Files\Microsoft Shared\ClickToRun",
+    "${env:ProgramFiles(x86)}\Common Files\Microsoft Shared\OFFICE16",
+    "${env:ProgramFiles(x86)}\Common Files\Microsoft Shared\OFFICE15",
+    "${env:ProgramFiles(x86)}\Common Files\Microsoft Shared\OFFICE14",
+    "${env:ProgramFiles(x86)}\Common Files\Microsoft Shared\Source Engine",
+    # ProgramData & hidden MSI cache
+    "$env:ProgramData\Microsoft\ClickToRun",
+    "$env:ProgramData\Microsoft\Office",
+    "$env:ProgramData\Microsoft\OFFICE",
+    "$env:SystemDrive\MSOCache"
+)
+foreach ($f in $folders) {
+    if (Test-Path -LiteralPath $f) {
+        Write-Host "  Deleting folder: $f"
+        Remove-Item -LiteralPath $f -Recurse -Force -ErrorAction Continue
+    }
+}
+
+# --- 5. Remove current-user AppData caches & Office temp logs ---
+Write-Host "[5/8] Removing user AppData Office caches & temp files..." -ForegroundColor Cyan
+$userFolders = @(
+    "$env:LOCALAPPDATA\Microsoft\Office",
+    "$env:LOCALAPPDATA\Microsoft\ClickToRun",
+    "$env:LOCALAPPDATA\Microsoft\OneNote",
+    "$env:APPDATA\Microsoft\Office",
+    "$env:APPDATA\Microsoft\AddIns",
+    "$env:APPDATA\Microsoft\Excel",
+    "$env:APPDATA\Microsoft\Word",
+    "$env:APPDATA\Microsoft\PowerPoint",
+    "$env:LOCALAPPDATA\Temp\Diagnostics"
+)
+foreach ($uf in $userFolders) {
+    if (Test-Path -LiteralPath $uf) {
+        Write-Host "  Deleting user folder: $uf"
+        Remove-Item -LiteralPath $uf -Recurse -Force -ErrorAction Continue
+    }
+}
+# Clean Office Click-to-Run temp logs/folders
+Get-ChildItem -Path $env:TEMP -Filter 'officeclicktorun*.log' -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+Get-ChildItem -Path "$env:SystemRoot\Temp" -Filter 'officeclicktorun*.log' -ErrorAction SilentlyContinue |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+
+# --- 6. Remove Office HKLM & HKCU registry keys ---
+Write-Host "[6/8] Removing Office registry keys..." -ForegroundColor Cyan
+$regKeys = @(
+    # HKLM (64-bit)
+    'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun',
+    'HKLM:\SOFTWARE\Microsoft\Office\C2RSvcMgr',
+    'HKLM:\SOFTWARE\Microsoft\Office\16.0',
+    'HKLM:\SOFTWARE\Microsoft\Office\15.0',
+    'HKLM:\SOFTWARE\Microsoft\Office\14.0',
+    'HKLM:\SOFTWARE\Microsoft\AppVISV',
+    'HKLM:\SOFTWARE\Microsoft\OfficeSoftwareProtectionPlatform',
+    'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Office',
+    # HKLM (32-bit / WOW6432Node)
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\ClickToRun',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\C2RSvcMgr',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\16.0',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\15.0',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office\14.0',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Office',
+    # HKCU (current user) — NOTE: deletes Outlook profile config in HKCU\...\16.0\Outlook
+    'HKCU:\SOFTWARE\Microsoft\Office\ClickToRun',
+    'HKCU:\SOFTWARE\Microsoft\Office\16.0',
+    'HKCU:\SOFTWARE\Microsoft\Office\15.0',
+    'HKCU:\SOFTWARE\Microsoft\Office\14.0',
+    'HKCU:\SOFTWARE\Microsoft\AppVISV'
+)
+foreach ($rk in $regKeys) {
+    if (Test-Path -LiteralPath $rk) {
+        Write-Host "  Deleting key: $rk"
+        Remove-Item -LiteralPath $rk -Recurse -Force -ErrorAction Continue
+    }
+}
+
+# --- 7. Remove leftover Office Uninstall entries (Click-to-Run & Office suites) ---
+Write-Host "[7/8] Removing leftover Office Uninstall registry entries..." -ForegroundColor Cyan
+$uninstallRoots = @(
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
+Get-ItemProperty $uninstallRoots -ErrorAction SilentlyContinue | Where-Object {
+    $_.DisplayName -match '^(Microsoft 365|Microsoft Office|Office 16 Click-to-Run|Microsoft Excel|Microsoft Word|Microsoft PowerPoint|Microsoft Outlook|Microsoft Access|Microsoft Publisher|Microsoft Visio|Microsoft Project)' -or
+    $_.PSChildName -match '^(O365|ProPlus|HomeStudent|HomeBusiness|Standard|Personal|Excel|Word|PowerPoint|Outlook|VisioPro|ProjectPro).*Retail|Volume$'
+} | ForEach-Object {
+    Write-Host "  Deleting uninstall entry: $($_.DisplayName) [$($_.PSChildName)]"
+    Remove-Item -LiteralPath $_.PSPath -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+# --- 8. Remove broken Start Menu shortcuts for Office ---
+Write-Host "[8/8] Removing leftover Start Menu shortcuts..." -ForegroundColor Cyan
+$startMenuPaths = @(
+    "$env:ProgramData\Microsoft\Windows\Start Menu\Programs",
+    "$env:APPDATA\Microsoft\Windows\Start Menu\Programs"
+)
+$shortcutNames = 'Word.lnk','Excel.lnk','PowerPoint.lnk','Outlook.lnk','Outlook (classic).lnk','OneNote.lnk','Access.lnk','Publisher.lnk','Visio.lnk','Project.lnk'
+foreach ($sm in $startMenuPaths) {
+    foreach ($sn in $shortcutNames) {
+        $p = Join-Path $sm $sn
+        if (Test-Path -LiteralPath $p) {
+            Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+        }
+    }
+    $officeSm = Join-Path $sm 'Microsoft Office Tools'
+    if (Test-Path -LiteralPath $officeSm) {
+        Remove-Item -LiteralPath $officeSm -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Host "`nCleanup finished. RESTART THE PC before reinstalling Office." -ForegroundColor Green
